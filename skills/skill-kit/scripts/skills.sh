@@ -18,12 +18,13 @@
 #   skills.sh relink  <skill>...|all [--to <dir>] [--force]   make Claude Code use the shared copy
 #   skills.sh update  [<skill>...] [--to <dir>] [--force] [--dry-run]
 #   skills.sh lint    [<skill or folder>...] [--to <dir>]     check a skill before using or sharing it
+#   skills.sh doctor                                          check everything the kit needs, change nothing
 #   skills.sh remove  <skill>... [--to <dir>]
 #
 # <source>: skill names of this kit (from its latest release), owner/repo, a GitHub link to a repo, folder or
 # SKILL.md, or a local folder. In a GitHub link, the branch "latest" means the newest vX.Y.Z tag.
 # --dry-run shows what install or update would change, and changes nothing.
-# Exit codes: 1 error, or check or lint found something to fix; 2 usage, or several skills and none named;
+# Exit codes: 1 error, or check, lint or doctor found something to fix; 2 usage, or several skills and none named;
 # 3 the name is taken by a skill not installed here, or the installed skill was edited here
 #   (--force sets that copy aside and goes on); 4 not found.
 set -uo pipefail
@@ -37,7 +38,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1 ;; *) WIN=0 ;; esac
 usage() {
   local f="${BASH_SOURCE[0]:-}"
   if [ -f "$f" ]; then sed -n '2,/^set -uo/p' "$f" | sed -e '$d' -e 's/^# \{0,1\}//'
-  else echo "usage: skills.sh available|install|list|check|relink|update|lint|remove ... (see the top of skills.sh)"; fi
+  else echo "usage: skills.sh available|install|list|check|relink|update|lint|doctor|remove ... (see the top of skills.sh)"; fi
 }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
@@ -454,6 +455,64 @@ lint() {
   return $status
 }
 
+# --- doctor -------------------------------------------------------------------------------------
+
+shared_env() { # the key file shared by every command line made with tool-bridge
+  if [ -n "${OHMYSKILLS_ENV_FILE:-}" ]; then echo "$OHMYSKILLS_ENV_FILE"
+  elif [ "$WIN" = 1 ]; then echo "$(cygpath -u "${APPDATA:-$USERPROFILE\\AppData\\Roaming}")/ohmyskills/.env"
+  else echo "${XDG_CONFIG_HOME:-$HOME/.config}/ohmyskills/.env"; fi
+}
+
+doctor() { # one line per check, ok=, warn= or error=; exit 1 only when something the kit needs is broken
+  local bad=0 p py="" v out agents="" rules envf shown perm TO=""
+  say() { echo "$1=$2: $3"; if [ "$1" = error ]; then bad=1; fi; }
+  say ok bash "$BASH_VERSION$([ "$WIN" = 1 ] && echo ', Git Bash')"
+  for p in curl tar; do
+    if command -v "$p" >/dev/null 2>&1; then say ok "$p" found; else say error "$p" "missing: skills cannot be downloaded from GitHub"; fi
+  done
+  if command -v git >/dev/null 2>&1; then say ok git "$(git --version 2>/dev/null | cut -d' ' -f3)"
+  else say warn git "missing: no version numbers, no private repositories"; fi
+  for p in "py -3" python3 python; do
+    if [ "$WIN" = 0 ] && [ "$p" = "py -3" ]; then continue; fi
+    if v="$($p -c 'import sys; print("%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info < (3, 8))' 2>/dev/null)"; then py="$p"; break; fi
+  done
+  if [ -n "$py" ]; then say ok python "$py, $v"
+  else say warn python "no Python 3.8 or later: tool-bridge needs it for the command lines it writes"; fi
+  if [ "$WIN" = 1 ] && command -v python3 >/dev/null 2>&1 && ! python3 -c 1 >/dev/null 2>&1; then
+    say warn python3 "the Microsoft Store placeholder answers: always run py -3"
+  fi
+  mkdir -p "$TMP/link-target"
+  if make_link "$TMP/link-test" "$TMP/link-target" 2>/dev/null && is_link "$TMP/link-test" && same_dir "$TMP/link-test" "$TMP/link-target"; then
+    say ok links "$([ "$WIN" = 1 ] && echo 'directory junctions work' || echo 'symbolic links work')"
+  else
+    say error links "cannot link a folder here: Claude Code would not see the skills"
+  fi
+  rm -f "$TMP/link-test"
+  [ -d "$HOME/.claude" ] && agents="$agents, Claude Code"
+  [ -d "$HOME/.codex" ] && agents="$agents, Codex"
+  [ -d "$HOME/.gemini" ] && agents="$agents, Gemini CLI"
+  if [ -n "$agents" ]; then say ok agents "${agents#, }"; else say warn agents "no ~/.claude, ~/.codex or ~/.gemini yet"; fi
+  if out="$(check 2>&1)"; then say ok skills "$(echo "$out" | grep -c '^ok=') seen by Claude Code"
+  else say error skills "$(echo "$out" | grep -vc '^ok=') link problem(s): run skills.sh check"; fi
+  out="$(lint 2>&1)"
+  if echo "$out" | grep -q '^error='; then
+    say warn lint "$(echo "$out" | grep '^error=' | cut -d: -f1 | sort -u | wc -l | tr -d ' ') skill(s) with errors: run skills.sh lint"
+  else say ok lint "no error in $(echo "$out" | grep -c '^ok=') skill(s)"; fi
+  rules="$DEST/brain-init/scripts/rules.sh"
+  if [ -f "$rules" ] && [ -s "$HOME/.agents/AGENTS.md" ]; then
+    if out="$(bash "$rules" check 2>&1)"; then say ok rules "the global rules are the same for every agent"
+    else say warn rules "$(echo "$out" | grep -vc '^ok=') difference(s) between agents: run rules.sh sync"; fi
+  else say ok rules "none written by brain-init yet"; fi
+  envf="$(shared_env)"; shown="$envf"; [ "$WIN" = 1 ] && shown="$(cygpath -w "$envf")"
+  if [ -f "$envf" ]; then
+    say ok keys "$shown, $(grep -cE '^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=' "$envf") key(s)"
+    perm="$(ls -l "$envf" | cut -c5-10)"
+    if [ "$WIN" = 0 ] && [[ "$perm" == *r* ]]; then say warn keys "other users can read $envf: chmod 600 it"; fi
+  else say ok keys "no shared key file yet ($shown)"; fi
+  if [ "$bad" = 0 ]; then echo "doctor=ok"; else echo "doctor=problems: fix the error= lines"; fi
+  return $bad
+}
+
 remove() {
   [ $# -gt 0 ] || { echo "usage: skills.sh remove <skill>... [--to <dir>]" >&2; return 2; }
   local n status=0
@@ -481,6 +540,7 @@ case "$cmd" in
   relink) relink "$@" ;;
   update) update "$@" ;;
   lint) lint "$@" ;;
+  doctor) doctor ;;
   remove) remove "$@" ;;
   *) usage; exit 2 ;;
 esac

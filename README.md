@@ -23,7 +23,7 @@ Install these skills: https://github.com/devohmycode/OhMySkills
 Or in a terminal (Git Bash on Windows). The installer comes from a fixed version, and installs the skills of the latest release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/devohmycode/OhMySkills/v1.0.0/skills/skill-kit/scripts/skills.sh | bash -s -- install all
+curl -fsSL https://raw.githubusercontent.com/devohmycode/OhMySkills/v1.1.0/skills/skill-kit/scripts/skills.sh | bash -s -- install all
 ```
 
 Or as a Claude Code plugin, for Claude Code only (the skills then show as `ohmyskills:<name>`; use one way or the other, not both):
@@ -44,6 +44,18 @@ Then, each step in a new session:
 
 Releases are tagged `vX.Y.Z` ([changes](https://github.com/devohmycode/OhMySkills/releases)). `skills.sh update --dry-run` shows what an update would change, file by file, before anything moves. Each installed skill records the commit it came from (`skills.sh list` shows it) and a fingerprint of its files: a skill you edited is never overwritten without `--force`, and even then your copy is kept in `~/.cache/removed-skills`.
 
+`skills.sh doctor` checks everything at once and changes nothing: Git Bash, curl, tar, git, Python, links, the agents found, installed skills, lint, the global rules and the shared key file.
+
+## Command lines made by tool-bridge
+
+When a tool has no official command line, `tool-bridge` writes one: a single Python file, standard library only, filled from the tool's API docs. What it does for the agent:
+
+- **Every endpoint.** With the API's OpenAPI spec, `ops <words>` lists the matching endpoints with their parameters, and `api <METHOD> <path>` calls any of them.
+- **Short answers.** `--limit` and `--fields id,owner.login` trim lists, `--max-chars` cuts long texts, `--out file.json` writes the answer to a file and prints only its path.
+- **Several calls, one answer.** `script task.py` runs a short Python script that uses `api` (`api.get`, `api.all` for every page, `api.post`, `api.command`) and prints only the result: the pages in between never reach the conversation.
+- **Safe by default.** `--dry-run` shows a request with the key hidden; a DELETE needs `--yes`; busy APIs (HTTP 429, 503) are retried; `--all` follows pages only on the same host.
+- **Keys.** `login` saves the key encrypted with DPAPI on Windows, with a secret of its own so no other program using DPAPI reads it back (owner-only file elsewhere). Or put every key in one file, `<VAR>=<key>` per line: `%APPDATA%\ohmyskills\.env` on Windows, `~/.config/ohmyskills/.env` elsewhere (`OHMYSKILLS_ENV_FILE` moves it). `auth` says where a key was found, without showing it.
+
 ## What changes on Windows
 
 Kits of this kind rely on symbolic links, which Windows only creates in developer mode. Without it, Git Bash quietly copies the folder instead, and the copies drift apart. OhMySkills avoids every link it cannot make:
@@ -52,7 +64,7 @@ Kits of this kind rely on symbolic links, which Windows only creates in develope
 - `rules.sh` writes the global rules straight into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`, as sections it can replace later. It keeps their source in `~/.agents/AGENTS.md` and leaves the rest of each file alone. Claude Code ignores an `@~/…` import that points outside the project, so the rules are not imported.
 - Claude Code does not read `AGENTS.md` on its own, so the brain gets a one-line `CLAUDE.md` that imports it: `@AGENTS.md`.
 - Python runs with `py -3`: on Windows, `python3` is often a Microsoft Store placeholder.
-- Command lines made by `tool-bridge` keep the key encrypted with Windows DPAPI, print UTF-8, read JSON bodies from a file (`--data @body.json`) and trim long answers (`--limit`, `--fields`), so nothing has to be quoted in PowerShell and the agent reads less.
+- Command lines made by `tool-bridge` keep the key encrypted with Windows DPAPI, print UTF-8 and read JSON bodies from a file (`--data @body.json`), so nothing has to be quoted in PowerShell.
 - Scripts are bash and run in Git Bash, which Claude Code on Windows always has. From PowerShell or cmd, `skills.cmd` and `rules.cmd` find Git Bash, never the `bash` of WSL. `.gitattributes` keeps the scripts in LF line endings, without which bash stops.
 
 ## Make your own skill
@@ -65,7 +77,7 @@ A skill is a folder `skills/<name>/` holding a `SKILL.md`. Its header has a `nam
 
 ## Security
 
-This repository holds no key and no personal data. Keys stay on your computer: encrypted in `%APPDATA%\<tool>-cli` on Windows, readable by you only in `~/.config/<tool>-cli` elsewhere. Never commit them.
+This repository holds no key and no personal data. Keys stay on your computer: saved by `login`, encrypted in `%APPDATA%\<tool>-cli` on Windows and readable by you only in `~/.config/<tool>-cli` elsewhere; or in the shared key file, in plain text, which `skills.sh doctor` flags when other users can read it. Never commit them.
 
 ## Credits
 

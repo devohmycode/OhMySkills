@@ -122,5 +122,22 @@ if [ "$WIN" = 1 ]; then
   ok "skills.cmd runs skills.sh through Git Bash" '[ $rc = 0 ] && echo "$out" | grep -q "^skill-kit "'
 fi
 
+echo "-- doctor"
+if [ "$WIN" = 1 ]; then mkdir -p "$T/appdata" && export APPDATA="$(cygpath -w "$T/appdata")"; ENVF="$T/appdata/ohmyskills/.env"
+else export XDG_CONFIG_HOME="$T/xdg"; ENVF="$T/xdg/ohmyskills/.env"; fi
+run doctor
+ok "doctor: everything the kit needs is there" '[ $rc = 0 ] && echo "$out" | grep -q "^ok=links" && echo "$out" | grep -q "^ok=skills" && echo "$out" | grep -q "^ok=python" && echo "$out" | grep -q "^doctor=ok"'
+ok "doctor: lint problems of other skills only warn" 'echo "$out" | grep -q "^warn=lint"'
+mkdir -p "$(dirname "$ENVF")" && printf '# keys\nTOOL_API_KEY=x\nexport OTHER_KEY="y"\n' > "$ENVF"
+if [ "$WIN" = 0 ]; then chmod 644 "$ENVF"; fi
+run doctor; ok "doctor: counts the keys of the shared key file" 'echo "$out" | grep -q "^ok=keys: .*2 key(s)"'
+if [ "$WIN" = 0 ]; then
+  ok "doctor: a key file other users can read is flagged" 'echo "$out" | grep -q "^warn=keys: other users can read"'
+  chmod 600 "$ENVF"; run doctor; ok "doctor: an owner-only key file is fine" '! echo "$out" | grep -q "^warn=keys"'
+fi
+mkdir -p "$T/gone2/y" && printf -- '---\nname: y\n---\n' > "$T/gone2/y/SKILL.md" && dir_link "$C/y" "$T/gone2/y" && rm -rf "$T/gone2"
+run doctor; ok "doctor: a broken link is an error" '[ $rc = 1 ] && echo "$out" | grep -q "^error=skills"'
+rm -f "$C/y"
+
 echo "== skills.sh: $pass passed, $fail failed"
 [ "$fail" = 0 ]
