@@ -4,7 +4,7 @@ set -u
 R="$(cd "$(dirname "$0")/.." && pwd)/skills/brain-init/scripts/rules.sh"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/home/.claude" "$T/home/.codex"
+mkdir -p "$T/home/.claude" "$T/home/.codex" "$T/home/.gemini"
 export HOME="$T/home"
 pass=0 fail=0 out=""
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass + 1)); else echo "FAIL $1"; echo "$out" | sed 's/^/     /'; fail=$((fail + 1)); fi; }
@@ -26,6 +26,7 @@ ok "an old section is replaced in place" 'grep -q "new line" "$C" && ! grep -q "
 ok "other sections are kept, in order" '[ "$(grep "^## " "$C" | tr -d "\r" | tr "\n" "|")" = "## Output style|## Tools|" ] && grep -q "keep me" "$C"'
 ok "Codex gets it, and its hard link holds" 'grep -q "new line" "$X" && [ "$X" -ef "$T/codex-real.md" ]'
 ok "the source gets it" 'grep -q "new line" "$SRC"'
+ok "Gemini CLI gets it" 'grep -q "new line" "$HOME/.gemini/GEMINI.md"'
 ok "a backup is made first" 'ls "$HOME/.cache/brain-init" | grep -q "^claude-CLAUDE.md-"'
 out="$(printf '## Output style\n\n- new line\n- second\n' | bash "$R" section 2>&1)"
 ok "the same block again rewrites nothing" '! echo "$out" | grep -q written='

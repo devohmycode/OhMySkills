@@ -55,7 +55,7 @@ Status: `active` while working, `paused` when parked, `done` when finished. A `d
 ## Working in the brain
 
 - New project ("new project: ..."): ask 3 to 5 short questions (goal, deadline, what done looks like), then create `projects/<name>/` in the right hub, with its `About.md` and, when there are real next steps, a `Roadmap.md`.
-- Open a project ("open project X"): read its `About.md` and `Roadmap.md`, then say in 3 lines where it stands and what comes next.
-- Save ("save", or at the end of a work session): update the project's `About.md` (each decision with its reason), its `Roadmap.md` and today's journal in `notes/journal/`, then commit the brain.
+- Open a project ("open project X"): use the `brain-open` skill. Without it, read the project's `About.md` and `Roadmap.md`, then say in 3 lines where it stands and what comes next.
+- Save ("save", or at the end of a work session): use the `brain-save` skill. Without it, update the project's `About.md` (each decision with its reason), its `Roadmap.md` and today's journal in `notes/journal/`, then commit the brain.
 - A process to repeat becomes a skill with `skill-kit`; a tool to plug in goes through `/tool-bridge`.
 ```

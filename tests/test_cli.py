@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -17,11 +18,17 @@ class Mock(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, code, obj):
+    busy = 0
+
+    def reply(self, code, obj, link=None, retry_after=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if link:
+            self.send_header("Link", link)
+        if retry_after is not None:
+            self.send_header("Retry-After", retry_after)
         self.end_headers()
         self.wfile.write(body)
 
@@ -34,6 +41,21 @@ class Mock(BaseHTTPRequestHandler):
             return self.reply(200, {"name": "Élodie ✓"})
         if self.path.startswith("/v1/contacts"):
             return self.reply(200, {"path": self.path, "body": json.loads(data) if data else None})
+        if self.path.startswith("/v1/items"):  # 3 pages of 2 items, announced in a Link header
+            page = int(dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)).get("page", 1))
+            items = [{"id": i, "name": f"item {i}", "owner": {"login": f"user{i}"}, "extra": "x" * 50}
+                     for i in range(page * 2 - 1, page * 2 + 1)]
+            link = f'<http://127.0.0.1:{self.server.server_address[1]}/v1/items?page={page + 1}>; rel="next"' if page < 3 else None
+            return self.reply(200, items, link)
+        if self.path.startswith("/v1/elsewhere"):  # the next page sits on another host: never followed
+            return self.reply(200, [{"id": 1}], '<http://example.invalid/v1/elsewhere?page=2>; rel="next"')
+        if self.path.startswith("/v1/wrapped"):
+            return self.reply(200, {"results": [{"id": i, "name": f"n{i}"} for i in range(5)], "next_cursor": "abc"})
+        if self.path.startswith("/v1/busy"):  # busy once, then fine
+            Mock.busy += 1
+            if Mock.busy == 1:
+                return self.reply(429, {"error": "slow down"}, retry_after="0")
+            return self.reply(200, {"ok": True})
         return self.reply(404, {"error": "nope"})
 
     do_GET = do_POST = do_DELETE = handle_any
@@ -75,7 +97,13 @@ ok("bad key: login reports HTTP 401", rc == 1 and "HTTP 401" in err, err)
 rc, out, err = run("login", stdin=b"good-key\n")
 ok("good key: login checks it, prints UTF-8", rc == 0 and "Élodie ✓" in out, out + err)
 config = work / "config" / "mocktool-cli" / "config.json"
-ok("the key is saved in the user's config folder", config.exists() and json.loads(config.read_text())["api_key"] == "good-key")
+saved = json.loads(config.read_text()) if config.exists() else {}
+if os.name == "nt":
+    ok("Windows: the key is saved encrypted (DPAPI), never in clear",
+       "api_key_protected" in saved and "good-key" not in config.read_text(), str(saved))
+else:
+    ok("the key is saved in the user's config folder, owner only",
+       saved.get("api_key") == "good-key" and (config.stat().st_mode & 0o077) == 0, str(saved))
 rc, out, err = run("contacts:get", "a b/c")
 ok("arguments are URL-quoted", rc == 0 and "/v1/contacts/a%20b%2Fc" in out, out + err)
 rc, out, err = run("contacts:get")
@@ -96,6 +124,23 @@ rc, out, err = run("api", "delete", "/contacts/1", "--yes")
 ok("DELETE with --yes", rc == 0, out + err)
 rc, out, err = run("nope")
 ok("an unknown command shows the usage, exit 2", rc == 2 and "Usage:" in out, out + err)
+rc, out, err = run("api", "get", "/items")
+ok("without --all: the first page only", rc == 0 and [i["id"] for i in json.loads(out)] == [1, 2], out + err)
+rc, out, err = run("api", "get", "/items", "--all")
+ok("--all follows the Link header to the last page", rc == 0 and [i["id"] for i in json.loads(out)] == [1, 2, 3, 4, 5, 6], out + err)
+rc, out, err = run("api", "get", "/items", "--all", "--limit", "3", "--fields", "id,owner.login")
+ok("--limit and --fields, dotted paths included",
+   rc == 0 and json.loads(out) == [{"id": 1, "owner.login": "user1"}, {"id": 2, "owner.login": "user2"},
+                                   {"id": 3, "owner.login": "user3"}] and "showing 3 of 4" in err, out + err)
+rc, out, err = run("api", "get", "/elsewhere", "--all")
+ok("--all never follows a page on another host", rc == 0 and json.loads(out) == [{"id": 1}], out + err)
+rc, out, err = run("api", "get", "/wrapped", "--limit", "2", "--fields", "id")
+ok("a list inside an object is trimmed, the rest kept",
+   rc == 0 and json.loads(out) == {"results": [{"id": 0}, {"id": 1}], "next_cursor": "abc"}, out + err)
+rc, out, err = run("api", "get", "/busy")
+ok("HTTP 429: waits as asked, then tries again", rc == 0 and json.loads(out) == {"ok": True} and "trying again" in err, out + err)
+rc, out, err = run("api", "get", "/items", "--limit", "x")
+ok("--limit takes a number", rc == 2, err)
 env["TOOL_API_KEY"] = "bad-key"
 rc, out, err = run("check")
 ok("the environment variable wins over the saved key", rc == 1 and "HTTP 401" in err, err)

@@ -1,0 +1,22 @@
+{
+  "name": "ohmyskills",
+  "version": "1.0.0",
+  "description": "Five skills that give Claude Code a memory of you, your projects, your tools and your methods: brain-init builds a brain folder organised by project, brain-open and brain-save pick a project up and file the session, tool-bridge connects a tool such as Notion or Stripe, skill-kit installs, checks and creates skills. Works on Windows, macOS and Linux.",
+  "author": {
+    "name": "DevOhMyCode",
+    "url": "https://github.com/devohmycode"
+  },
+  "homepage": "https://github.com/devohmycode/OhMySkills",
+  "repository": "https://github.com/devohmycode/OhMySkills",
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "brain",
+    "projects",
+    "memory",
+    "tools",
+    "cli",
+    "windows",
+    "codex"
+  ]
+}

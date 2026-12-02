@@ -1,2 +1,4 @@
 # LF everywhere: bash refuses a script with CRLF line endings ($'\r': command not found).
 * text=auto eol=lf
+# cmd.exe misreads some batch files saved with LF only: keep CRLF for them.
+*.cmd text eol=crlf

@@ -24,7 +24,7 @@ run install "$KITDIR/skills" all
 ok "install all from a local folder" '[ $rc = 0 ] && [ -f "$A/skill-kit/SKILL.md" ] && [ -f "$A/tool-bridge/SKILL.md" ] && [ -f "$A/brain-init/SKILL.md" ]'
 ok "Claude Code sees them through links" '[ -L "$C/skill-kit" ] && [ -f "$C/skill-kit/SKILL.md" ]'
 ok ".source keeps the origin and a fingerprint" '[ "$(sed -n 1p "$A/skill-kit/.source")" = "$KITDIR/skills/skill-kit" ] && grep -q "^fingerprint=[0-9]" "$A/skill-kit/.source"'
-run check; ok "check: all ok" '[ $rc = 0 ] && [ "$(echo "$out" | grep -c "^ok=")" = 3 ]'
+run check; ok "check: all ok" '[ $rc = 0 ] && [ "$(echo "$out" | grep -c "^ok=")" = "$(ls -d "$KITDIR"/skills/*/ | wc -l | tr -d " ")" ]'
 
 run install "$KITDIR/skills" skill-kit
 ok "untouched skill: reinstall replaces it, nothing set aside" '[ $rc = 0 ] && ! echo "$out" | grep -q set_aside='
@@ -72,10 +72,40 @@ if [ "${OFFLINE:-0}" != 1 ]; then
   run install devohmycode/OhMySkills; ok "GitHub repo with several skills: exit 2" '[ $rc = 2 ]'
   run install https://github.com/devohmycode/OhMySkills/tree/main/skills/tool-bridge
   ok "install from a GitHub link" '[ $rc = 0 ] && [ "$(sed -n 1p "$A/tool-bridge/.source")" = "https://github.com/devohmycode/OhMySkills/tree/main/skills/tool-bridge" ]'
-  run update tool-bridge; ok "update from GitHub" '[ $rc = 0 ] && [ -L "$C/tool-bridge" ]'
+  ok ".source records the commit" 'grep -Eq "^commit=[0-9a-f]{40}$" "$A/tool-bridge/.source"'
+  run list; ok "list shows the commit" 'echo "$out" | grep -Eq "^tool-bridge +devohmycode/OhMySkills@[0-9a-f]{7}"'
+  run update tool-bridge; ok "update from GitHub: nothing changed, nothing rewritten" '[ $rc = 0 ] && echo "$out" | grep -q "^up_to_date=tool-bridge" && [ -L "$C/tool-bridge" ]'
   run available devohmycode/OhMySkills; ok "available" 'echo "$out" | grep -q "^tool-bridge *installed"'
   run install nobody-xyz-4471/nothing-here; ok "missing repo: exit 4, no prompt" '[ $rc = 4 ]'
+  mkdir -p "$T/latest"
+  run install https://github.com/devohmycode/OhMySkills/tree/latest/skills/tool-bridge --to "$T/latest"
+  ok "\"latest\": installed, and recorded as latest" '[ $rc = 0 ] && sed -n 1p "$T/latest/.agents/skills/tool-bridge/.source" | grep -q "/tree/latest/skills/tool-bridge$" && grep -Eq "^commit=[0-9a-f]{40}$" "$T/latest/.agents/skills/tool-bridge/.source"'
+  mkdir -p "$T/bare"
+  run install tool-bridge --to "$T/bare"
+  ok "a bare kit name follows the latest release" '[ $rc = 0 ] && sed -n 1p "$T/bare/.agents/skills/tool-bridge/.source" | grep -q "devohmycode/OhMySkills/tree/latest/skills/tool-bridge$"'
 fi
+
+echo "-- dry run and up to date"
+cp -R "$KITDIR/skills" "$T/kit"; mkdir -p "$T/dry"
+run install "$T/kit" tool-bridge --to "$T/dry"; D="$T/dry/.agents/skills/tool-bridge"
+run update --dry-run --to "$T/dry"; ok "dry run on an unchanged source: up_to_date" '[ $rc = 0 ] && echo "$out" | grep -q "^up_to_date=tool-bridge"'
+echo "new line" >> "$T/kit/tool-bridge/SKILL.md"; echo "note" > "$T/kit/tool-bridge/notes.txt"
+run update --dry-run --to "$T/dry"
+ok "dry run lists the files that would change" '[ $rc = 0 ] && echo "$out" | grep -q "^would_update=tool-bridge" && echo "$out" | grep -q "changed  SKILL.md" && echo "$out" | grep -q "added    notes.txt"'
+ok "dry run changes nothing" '! grep -q "new line" "$D/SKILL.md" && [ ! -e "$D/notes.txt" ]'
+run update --to "$T/dry"; ok "update applies it" '[ $rc = 0 ] && grep -q "new line" "$D/SKILL.md" && [ -f "$D/notes.txt" ]'
+run update --to "$T/dry"; ok "a second update finds it up to date" '[ $rc = 0 ] && echo "$out" | grep -q "^up_to_date=tool-bridge"'
+
+echo "-- lint"
+run lint "$KITDIR"/skills/*; ok "every skill of the kit passes lint" '[ $rc = 0 ] && [ "$(echo "$out" | grep -c "^ok=")" = "$(ls -d "$KITDIR"/skills/*/ | wc -l | tr -d " ")" ] && ! echo "$out" | grep -q "^error="'
+B="$T/lint/badname"; mkdir -p "$B/scripts"
+printf -- '---\nname: Bad_Name\ndescription: Does things: many of them\n---\nSee [the notes](references/notes.md).\n' > "$B/SKILL.md"
+printf 'echo hi\r\n' > "$B/scripts/run.sh"
+run lint "$B"
+ok "lint: wrong name, unquoted \": \", CRLF script, missing link" '[ $rc = 1 ] && echo "$out" | grep -q "error=badname: name \"Bad_Name\": lowercase" && echo "$out" | grep -q "differs from the folder name" && echo "$out" | grep -q "without quotes" && echo "$out" | grep -q "CRLF" && echo "$out" | grep -q "links to references/notes.md"'
+W="$T/lint/short"; mkdir -p "$W"
+printf -- '---\nname: short\ndescription: >\n  Too short.\n---\nDo it.\n' > "$W/SKILL.md"
+run lint "$W"; ok "lint: a folded description is read; short description only warns" '[ $rc = 0 ] && echo "$out" | grep -q "warn=short: description of 10 characters" && echo "$out" | grep -q "^ok=short"'
 
 mkdir -p "$T/proj" && git -C "$T/proj" init -q
 run install "$KITDIR/skills" skill-kit --to "$T/proj"
@@ -86,6 +116,11 @@ fi
 run check --to "$T/proj"; ok "check --to" '[ $rc = 0 ]'
 
 out="$(bash -s -- < "$S" 2>&1)"; ok "run through a pipe: short usage" 'echo "$out" | grep -q "usage: skills.sh"'
+
+if [ "$WIN" = 1 ]; then
+  out="$(cmd.exe //c "$(cygpath -w "$KITDIR/skills/skill-kit/scripts/skills.cmd")" list </dev/null 2>&1)"; rc=$?
+  ok "skills.cmd runs skills.sh through Git Bash" '[ $rc = 0 ] && echo "$out" | grep -q "^skill-kit "'
+fi
 
 echo "== skills.sh: $pass passed, $fail failed"
 [ "$fail" = 0 ]

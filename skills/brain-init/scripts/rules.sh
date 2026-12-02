@@ -3,6 +3,7 @@
 #   source        ~/.agents/AGENTS.md    the sections written here, and nothing else
 #   Claude Code   ~/.claude/CLAUDE.md
 #   Codex         ~/.codex/AGENTS.md     (only when ~/.codex exists)
+#   Gemini CLI    ~/.gemini/GEMINI.md    (only when ~/.gemini exists)
 # No link and no import: Windows makes symbolic links only in developer mode, and Claude Code ignores an
 # @~/... import that points outside the project. Each file gets the section itself.
 # A section runs from its "## Title" line to the next "## " line. Writing it again replaces it in place; the
@@ -20,6 +21,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 FILES=("$SRC" "$HOME/.claude/CLAUDE.md")
 [ -d "$HOME/.codex" ] && FILES+=("$HOME/.codex/AGENTS.md")
+[ -d "$HOME/.gemini" ] && FILES+=("$HOME/.gemini/GEMINI.md")
 
 titles_in() { grep '^## ' "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
 

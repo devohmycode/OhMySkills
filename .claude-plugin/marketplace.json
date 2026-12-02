@@ -1,0 +1,33 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "ohmyskills",
+  "owner": {
+    "name": "DevOhMyCode",
+    "url": "https://github.com/devohmycode"
+  },
+  "metadata": {
+    "description": "OhMySkills: skills that give Claude Code a memory of you, your projects, your tools and your methods, on Windows, macOS and Linux."
+  },
+  "plugins": [
+    {
+      "name": "ohmyskills",
+      "source": "./",
+      "description": "Five skills that give Claude Code a memory of you, your projects, your tools and your methods: brain-init, brain-open, brain-save, tool-bridge and skill-kit. Works on Windows, macOS and Linux.",
+      "version": "1.0.0",
+      "author": {
+        "name": "DevOhMyCode"
+      },
+      "homepage": "https://github.com/devohmycode/OhMySkills",
+      "repository": "https://github.com/devohmycode/OhMySkills",
+      "license": "MIT",
+      "keywords": [
+        "skills",
+        "brain",
+        "projects",
+        "memory",
+        "tools",
+        "windows"
+      ]
+    }
+  ]
+}
