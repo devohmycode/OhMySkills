@@ -47,6 +47,10 @@ Kits of this kind rely on symbolic links, which Windows only creates in develope
 
 A skill is a folder `skills/<name>/` holding a `SKILL.md`. Its header has a `name` and a `description` that says what it does, then "Use when" with the words you would type: the agent picks skills from their description alone. Put commands that never change in `scripts/` and long material in `references/`, and say in the body when to open each. `skill-kit` walks you through it.
 
+## Tests
+
+`bash tests/run.sh` tests the scripts in throwaway folders, so your real `~/.claude`, `~/.agents` and `~/.codex` are never touched (`OFFLINE=1` skips the GitHub downloads). They also run on every push, on Windows, macOS and Linux.
+
 ## Security
 
 This repository holds no key and no personal data. Keys stay on your computer (`%APPDATA%\<tool>-cli` on Windows, `~/.config/<tool>-cli` elsewhere): never commit them.

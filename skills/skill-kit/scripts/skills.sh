@@ -7,20 +7,22 @@
 #   one folder (--to <dir>)  <dir>/.agents/skills/<name>   linked in <dir>/.claude/skills/<name>
 # On Windows the link is a directory junction: no admin rights, no developer mode. `ln -s` is never used
 # there, because without developer mode Git Bash quietly copies the folder instead of linking it.
-# A skill installed here keeps where it came from in <skill>/.source, so update can fetch it again.
-# Removed skills and replaced copies go to ~/.cache/removed-skills: nothing is deleted.
+# A skill installed here keeps in <skill>/.source where it came from, so update can fetch it again, and a
+# fingerprint of its files, so a skill edited since is never overwritten without --force.
+# Removed skills, edited copies and replaced copies go to ~/.cache/removed-skills: nothing edited is deleted.
 #
 #   skills.sh available [<source>]                            what a source offers (default: this kit)
 #   skills.sh install <source> [<skill>...|all] [--to <dir>] [--force]
 #   skills.sh list    [--to <dir>]                            installed skills and where they came from
 #   skills.sh check   [--to <dir>]                            missing or broken links, copies that drifted
 #   skills.sh relink  <skill>...|all [--to <dir>] [--force]   make Claude Code use the shared copy
-#   skills.sh update  [<skill>...] [--to <dir>]
+#   skills.sh update  [<skill>...] [--to <dir>] [--force]
 #   skills.sh remove  <skill>... [--to <dir>]
 #
 # <source>: skill names of this kit, owner/repo, a GitHub link to a repo, folder or SKILL.md, or a local folder.
 # Exit codes: 1 error, or check found something to fix; 2 usage, or several skills and none named;
-# 3 the name is taken by a skill not installed here (--force sets that one aside); 4 not found.
+# 3 the name is taken by a skill not installed here, or the installed skill was edited here
+#   (--force sets that copy aside and goes on); 4 not found.
 set -uo pipefail
 
 KIT=devohmycode/OhMySkills
@@ -66,6 +68,14 @@ real() { (cd "$1" 2>/dev/null && pwd -P); }
 same_dir() { local a b; a="$(real "$1")" && b="$(real "$2")" && [ -n "$a" ] && [ "$a" = "$b" ]; }
 is_link() { [ -L "$1" ]; }   # a junction counts as a link in Git Bash
 set_aside() { mkdir -p "$TRASH" && mv "$1" "$TRASH/$(basename "$1")-$(date +%Y%m%d-%H%M%S)" && echo "set_aside=$1 -> $TRASH"; }
+
+fingerprint() { # <folder>: one checksum of every file's path and content, .source left out
+  (cd "$1" && find . -type f ! -path ./.source | LC_ALL=C sort | while IFS= read -r f; do echo "$f"; cat "$f"; done) \
+    | cksum | tr -s ' \t' '-'
+}
+source_of() { sed -n 1p "$1/.source" 2>/dev/null | tr -d '\r'; }            # <installed folder>: where it came from
+recorded() { sed -n 's/^fingerprint=//p' "$1/.source" 2>/dev/null | tr -d '\r'; }   # fingerprint at install time
+edited_here() { local r; r="$(recorded "$1")"; [ -n "$r" ] && [ "$(fingerprint "$1")" != "$r" ]; }
 
 up_to_root() { # <folder under ROOT>: the ../ that lead from it back to ROOT
   local p="${1#"$ROOT"}" out=""; p="${p#/}"
@@ -182,12 +192,20 @@ put() { # <skill folder>: copy it to $DEST/<name> and link it for Claude Code
     if [ -e "$c" ] && ! is_link "$c" && ! same_dir "$CLAUDE" "$DEST"; then
       echo "exists=$name in $CLAUDE, a separate copy: $(describe "$c")" >&2; return 3
     fi
+    if [ -f "$d/.source" ] && edited_here "$d"; then
+      echo "changed=$name: edited here since it was installed, kept as is (--force sets this copy aside and installs the new one)" >&2
+      return 3
+    fi
   fi
   from="$(origin "$src")"
   rm -rf "$TMP/put-$name" && cp -R "$src" "$TMP/put-$name" || return 1   # copy first: the source may be the copy being replaced
-  if [ -f "$d/.source" ]; then rm -rf "${d:?}"; elif [ -e "$d" ] || is_link "$d"; then set_aside "$d" || return 1; fi
-  mkdir -p "$DEST" && mv "$TMP/put-$name" "$d" && rm -rf "$d/.git" || return 1
-  if [ -n "$from" ]; then echo "$from" > "$d/.source"; else rm -f "$d/.source"; fi
+  if [ -f "$d/.source" ] && [ -n "$(recorded "$d")" ] && ! edited_here "$d"; then
+    rm -rf "${d:?}"              # untouched since it was installed: nothing to keep
+  elif [ -e "$d" ] || is_link "$d"; then
+    set_aside "$d" || return 1   # edited here, the user's own, or installed before fingerprints existed
+  fi
+  mkdir -p "$DEST" && mv "$TMP/put-$name" "$d" && rm -rf "$d/.git" "$d/.source" || return 1
+  if [ -n "$from" ]; then printf '%s\nfingerprint=%s\n' "$from" "$(fingerprint "$d")" > "$d/.source"; fi
   link "$name" || return
   echo "installed=$name -> $d"
 }
@@ -226,7 +244,7 @@ available() {
   local d n state
   while IFS= read -r d; do
     n="$(skill_name "$d")"
-    if [ -f "$DEST/$n/.source" ]; then state=installed
+    if [ -f "$DEST/$n/.source" ]; then state=installed; if edited_here "$DEST/$n"; then state=edited; fi
     elif [ -e "$DEST/$n" ] || [ -e "$CLAUDE/$n" ]; then state=taken
     else state=available; fi
     printf '%-22s %-10s %s\n' "$n" "$state" "$(describe "$d")"
@@ -238,7 +256,9 @@ list() {
   for d in "$DEST"/*/; do
     d="${d%/}"; [ -f "$d/SKILL.md" ] || continue
     n="$(basename "$d")"
-    if [ -f "$d/.source" ]; then from="$(tr -d '\r' < "$d/.source" | sed 's|https://github.com/||; s|/tree/.*||')"
+    if [ -f "$d/.source" ]; then
+      from="$(source_of "$d" | sed 's|https://github.com/||; s|/tree/.*||')"
+      if edited_here "$d"; then from="$from (edited)"; fi
     elif grep -q "\"$n\": *{" "$lock" 2>/dev/null; then from="npx skills"
     else from=own; fi
     printf '%-24s %-28s %s\n' "$n" "$from" "$(describe "$d")"
@@ -292,10 +312,9 @@ update() {
     for d in "$DEST"/*/; do [ -f "$d.source" ] && names+=("$(basename "$d")"); done
   fi
   [ ${#names[@]} -gt 0 ] || { echo "nothing installed by skill-kit in $DEST"; return 0; }
-  FORCE=1
   for n in "${names[@]}"; do
     if [ ! -f "$DEST/$n/.source" ]; then echo "skipped=$n (not installed by skill-kit)" >&2; continue; fi
-    install "$(tr -d '\r' < "$DEST/$n/.source")" || status=$?
+    install "$(source_of "$DEST/$n")" || status=$?   # an edited skill stops at exit 3 unless --force
   done
   return $status
 }

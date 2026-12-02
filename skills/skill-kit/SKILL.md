@@ -19,7 +19,7 @@ To install: a source is skill names of this kit (`tool-bridge brain-init`, or `a
 
 To see and repair what is installed: `bash skills.sh list` shows each skill and where it came from (`own` is one they made or installed another way, `npx skills` one installed with that tool, `claude-only` one Codex cannot see; offer to move it with `install <its folder> --force`). `bash skills.sh check` gives one line per skill. Fix `missing_link`, `copy`, `wrong_link` and `broken_link` with `bash skills.sh relink <name>`. For `drifted`, show the user what differs (`diff -r <shared> <claude copy>`) and ask which version to keep: the shared one is `relink <name> --force`; Claude Code's is `install ~/.claude/skills/<name> --force`.
 
-To update: `bash skills.sh update [<skill>...]` fetches again every skill it installed. To remove: confirm the names in one line, then `bash skills.sh remove <skill>...`; the folders go to `~/.cache/removed-skills`, so moving one back undoes it.
+To update: `bash skills.sh update [<skill>...]` fetches again every skill it installed. A skill edited here since its install is never overwritten: it stops with `changed=<name>` and exit 3 (`list` marks it `(edited)`). Tell the user their edit is kept, and replace it only on their yes with `update <name> --force`, which sets their copy aside in `~/.cache/removed-skills`. To remove: confirm the names in one line, then `bash skills.sh remove <skill>...`; the folders go to `~/.cache/removed-skills`, so moving one back undoes it.
 
 To create one:
 1. Ask in one message what it should do and 2 or 3 sentences the user would type to start it. When this conversation just did the work, propose the skill from what you did and ask them to confirm.
@@ -28,7 +28,7 @@ To create one:
 4. Write the body as plain instructions in the order read, act, report, stop: what to read first, the steps, what to show at the end. Give the goal and the judgment to apply rather than rigid rules, and keep only lines that change what the agent does. Put commands that always run the same way in `scripts/` as bash with LF line endings (bash refuses CRLF), and long material (API notes, templates, examples) in `references/`; say in the body when to open each. Create the folder in its place (see above), then run `bash skills.sh relink <name>` (with `--to <folder>` for a project).
 5. Test it on a real case now, or ask the user to type a starting sentence in a new session. Fix what went wrong in the skill, not only in the result.
 
-To improve one: read it, find the line that caused the wrong behavior (or the line that is missing), change the fewest lines that fix it, and run it again.
+To improve one: read it, find the line that caused the wrong behavior (or the line that is missing), change the fewest lines that fix it, and run it again. When it came from a source (`list` shows where), tell the user that updates will now stop at this skill to keep their edit, and offer to send the fix to the skill's author.
 
 To audit: start from `bash skills.sh list` and `check`, and the same with `--to <brain>`. For each line of a skill, ask whether removing it would change the behavior, and remove no-ops, repeats and outdated rules. Point out skills that overlap or that the user never uses, and remove one only once they agree.
 

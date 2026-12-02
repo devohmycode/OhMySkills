@@ -45,6 +45,10 @@ Les kits de ce genre reposent sur des liens symboliques, que Windows ne crée qu
 
 Un skill est un dossier `skills/<nom>/` qui contient un `SKILL.md`. Son en-tête porte un `name` et une `description` qui dit ce qu'il fait, puis « Use when » suivi des mots que tu taperais : l'agent choisit un skill d'après sa seule description. Mets les commandes qui ne changent jamais dans `scripts/` et les documents longs dans `references/`, et indique dans le texte quand ouvrir chacun. `skill-kit` te guide.
 
+## Tests
+
+`bash tests/run.sh` teste les scripts dans des dossiers jetables : tes vrais `~/.claude`, `~/.agents` et `~/.codex` ne sont jamais touchés (`OFFLINE=1` saute les téléchargements depuis GitHub). Ils tournent aussi à chaque envoi sur GitHub, sous Windows, macOS et Linux.
+
 ## Sécurité
 
 Ce dépôt ne contient ni clé ni donnée personnelle. Les clés restent sur ton ordinateur (`%APPDATA%\<outil>-cli` sous Windows, `~/.config/<outil>-cli` ailleurs) : ne les envoie jamais sur GitHub.

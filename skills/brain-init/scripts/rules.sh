@@ -23,7 +23,9 @@ FILES=("$SRC" "$HOME/.claude/CLAUDE.md")
 
 titles_in() { grep '^## ' "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
 
-trim_end() { sed -e :a -e '/^\n*$/{$d;N;ba' -e '}'; }   # drops trailing blank lines
+trim_end() { # drops trailing blank lines (awk rather than sed, whose scripts differ between GNU and macOS)
+  awk '{ line[NR] = $0 } END { n = NR; while (n > 0 && line[n] ~ /^[ \t\r]*$/) n--; for (i = 1; i <= n; i++) print line[i] }'
+}
 
 section_of() { # <file> <title>: that section, from its title to the next "## " line
   awk -v t="$2" '{ l = $0; sub(/[ \t\r]+$/, "", l) } l == t { on = 1; print l; next } on && /^## / { exit } on { print l }' \
