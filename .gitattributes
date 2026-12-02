@@ -1,0 +1,2 @@
+# LF everywhere: bash refuses a script with CRLF line endings ($'\r': command not found).
+* text=auto eol=lf
